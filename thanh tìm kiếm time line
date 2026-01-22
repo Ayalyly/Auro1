@@ -1,0 +1,193 @@
+import React, { useState } from 'react';
+import { Character, Branch, Message } from '../types';
+
+interface TimelineViewProps {
+  character: Character;
+  currentBranchId: string;
+  onSwitchBranch: (branchId: string) => void;
+  onClose: () => void;
+  messages?: Message[]; // Cổng nhận tin nhắn từ App
+}
+
+const TimelineView: React.FC<TimelineViewProps> = ({ character, currentBranchId, onSwitchBranch, onClose, messages = [] }) => {
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // 1. Luôn đảm bảo có nhánh Main
+  const rawBranches = character.branches && character.branches.length > 0 
+    ? character.branches 
+    : [{ id: 'main', name: 'Nhánh chính (Gốc)', createdAt: Date.now(), note: 'Khởi nguyên của mọi thứ.' }];
+
+  // 2. Sắp xếp: Main lên đầu, còn lại theo thời gian mới nhất
+  const branches = [...rawBranches].sort((a, b) => {
+    if (a.id === 'main') return -1;
+    if (b.id === 'main') return 1;
+    return b.createdAt - a.createdAt;
+  });
+
+  // 3. Logic Tìm Kiếm (Lọc theo Tên, Ghi chú, hoặc Nội dung tin nhắn)
+  const filteredBranches = branches.filter(branch => {
+      if (!searchQuery.trim()) return true;
+      const lowerQuery = searchQuery.toLowerCase();
+      
+      // A. Tìm theo Tên nhánh
+      if (branch.name.toLowerCase().includes(lowerQuery)) return true;
+      
+      // B. Tìm theo Ghi chú
+      if (branch.note && branch.note.toLowerCase().includes(lowerQuery)) return true;
+      
+      // C. Tìm trong nội dung tin nhắn thuộc nhánh đó
+      const hasMatchingMessage = messages.some(m => {
+          // Nếu là nhánh main, tìm trong tin nhắn của main
+          if (branch.id === 'main') {
+              return (m.branchId === 'main' || !m.branchId) && m.text.toLowerCase().includes(lowerQuery);
+          }
+          // Nếu là nhánh con, tìm tin nhắn của nhánh con
+          return m.branchId === branch.id && m.text.toLowerCase().includes(lowerQuery);
+      });
+      
+      return hasMatchingMessage;
+  });
+
+  // Hàm phụ: Tìm đoạn trích dẫn tin nhắn khớp từ khóa để hiển thị
+  const getMatchingSnippet = (branchId: string) => {
+      if (!searchQuery.trim()) return null;
+      const lowerQuery = searchQuery.toLowerCase();
+      
+      // Tìm tin nhắn khớp
+      const match = messages.find(m => {
+          if (branchId === 'main') return (m.branchId === 'main' || !m.branchId) && m.text.toLowerCase().includes(lowerQuery);
+          return m.branchId === branchId && m.text.toLowerCase().includes(lowerQuery);
+      });
+
+      if (match) {
+          // Cắt lấy một đoạn ngắn xung quanh từ khóa tìm thấy
+          const index = match.text.toLowerCase().indexOf(lowerQuery);
+          const start = Math.max(0, index - 15);
+          const end = Math.min(match.text.length, index + searchQuery.length + 30);
+          const snippet = match.text.substring(start, end);
+          return `"...${snippet}..."`;
+      }
+      return null;
+  };
+
+  return (
+    <div className="h-full flex flex-col animate-in zoom-in-95 duration-300 bg-white/80 backdrop-blur-xl relative overflow-hidden">
+        {/* Hình nền trang trí */}
+        <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-500/10 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none"></div>
+        <div className="absolute bottom-0 left-0 w-64 h-64 bg-pink-500/10 rounded-full blur-3xl -ml-16 -mb-16 pointer-events-none"></div>
+
+        {/* Header & Thanh Tìm Kiếm */}
+        <div className="p-6 pb-4 border-b border-white/50 bg-white/40 shrink-0 relative z-10 backdrop-blur-md">
+            <div className="flex justify-between items-center mb-4">
+                <div>
+                    <h2 className="text-xl font-black text-slate-800 uppercase tracking-tighter">Dòng Thời Gian</h2>
+                    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-1">
+                        Đa Vũ Trụ: {branches.length} Nhánh
+                    </p>
+                </div>
+                <button onClick={onClose} className="w-9 h-9 rounded-full bg-white/50 text-slate-400 hover:text-slate-600 flex items-center justify-center transition-colors shadow-sm cursor-pointer hover:bg-white">
+                    <i className="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            {/* Ô NHẬP TÌM KIẾM - Đã nâng cấp */}
+            <div className="relative">
+                <input 
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Tìm tên, ghi chú, hoặc tin nhắn..."
+                    className="w-full pl-10 pr-4 py-3 rounded-2xl bg-white/60 border border-white focus:bg-white focus:border-indigo-300 outline-none text-xs text-slate-700 font-bold placeholder:text-slate-400 shadow-sm transition-all"
+                />
+                <i className="fa-solid fa-search absolute left-3.5 top-3.5 text-slate-400 text-xs"></i>
+                {searchQuery && (
+                    <button onClick={() => setSearchQuery('')} className="absolute right-3 top-3 text-slate-400 hover:text-slate-600">
+                        <i className="fa-solid fa-xmark text-xs"></i>
+                    </button>
+                )}
+            </div>
+        </div>
+
+        {/* Danh sách kết quả */}
+        <div className="flex-1 overflow-y-auto p-6 custom-scrollbar relative z-10">
+            {filteredBranches.length === 0 ? (
+                <div className="text-center py-20 opacity-50">
+                    <i className="fa-solid fa-ghost text-4xl mb-3 text-slate-300"></i>
+                    <p className="text-[10px] font-bold uppercase text-slate-400">Không tìm thấy kết quả</p>
+                </div>
+            ) : (
+                <div className="relative border-l-2 border-indigo-100 ml-3 space-y-8 pl-8 py-2">
+                    {filteredBranches.map((branch) => {
+                        const isMain = branch.id === 'main';
+                        const isActive = branch.id === currentBranchId;
+                        const snippet = getMatchingSnippet(branch.id);
+                        
+                        return (
+                            <div key={branch.id} className="relative group animate-in slide-in-from-bottom-2">
+                                {/* Dấu chấm tròn trên trục thời gian */}
+                                <div className={`absolute -left-[39px] top-0 w-5 h-5 rounded-full border-4 border-white shadow-sm transition-all ${isActive ? 'bg-indigo-500 scale-125 ring-2 ring-indigo-200' : 'bg-slate-300 group-hover:bg-indigo-300'}`}></div>
+
+                                {/* Thẻ Nhánh */}
+                                <div 
+                                    className={`bg-white p-5 rounded-2xl border transition-all cursor-pointer relative overflow-hidden ${isActive ? 'border-indigo-500 shadow-lg shadow-indigo-100' : 'border-white/60 hover:border-indigo-300 hover:shadow-md'}`} 
+                                    onClick={() => onSwitchBranch(branch.id)}
+                                >
+                                    {isActive && <div className="absolute top-0 right-0 w-16 h-16 bg-gradient-to-bl from-indigo-500/10 to-transparent rounded-bl-full -mr-8 -mt-8 pointer-events-none"></div>}
+                                    
+                                    <div className="flex justify-between items-start mb-2 relative z-10">
+                                        <h3 className={`font-black uppercase text-sm ${isActive ? 'text-indigo-600' : 'text-slate-700'}`}>
+                                            {branch.name}
+                                        </h3>
+                                        {isActive && <span className="bg-indigo-100 text-indigo-600 text-[9px] font-bold px-2 py-0.5 rounded-full border border-indigo-200">ĐANG CHỌN</span>}
+                                    </div>
+                                    
+                                    <p className="text-xs text-slate-500 leading-relaxed italic mb-3">
+                                        "{branch.note || 'Không có ghi chú.'}"
+                                    </p>
+
+                                    {/* Hiển thị đoạn chat tìm được (nếu có) - ĐÂY LÀ PHẦN HIỂN THỊ KẾT QUẢ TÌM KIẾM */}
+                                    {snippet && (
+                                        <div className="bg-amber-50 border border-amber-100 p-2 rounded-lg mb-3 flex items-start gap-2">
+                                            <i className="fa-solid fa-quote-left text-[8px] text-amber-400 mt-1"></i>
+                                            <p className="text-[10px] text-slate-600 italic leading-snug line-clamp-2">
+                                                {snippet}
+                                            </p>
+                                        </div>
+                                    )}
+                                    
+                                    <div className="flex items-center gap-3 pt-3 border-t border-slate-50">
+                                        <span className="text-[9px] font-bold text-slate-400 uppercase flex items-center gap-1">
+                                            <i className="fa-regular fa-clock"></i> {new Date(branch.createdAt).toLocaleDateString()}
+                                        </span>
+                                        {isMain && (
+                                            <span className="text-[9px] font-bold text-amber-500 uppercase flex items-center gap-1 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-100">
+                                                <i className="fa-solid fa-star"></i> Gốc
+                                            </span>
+                                        )}
+                                        {!isMain && (
+                                            <span className="text-[9px] font-bold text-purple-500 uppercase flex items-center gap-1 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-100">
+                                                <i className="fa-solid fa-code-branch"></i> Biến thể
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+                        )
+                    })}
+                </div>
+            )}
+            
+            {!searchQuery && (
+                <div className="mt-8 text-center opacity-50">
+                    <p className="text-[10px] text-slate-400 italic">
+                        <i className="fa-solid fa-lightbulb mr-1 text-amber-400"></i>
+                        Mẹo: Bấm vào icon <i className="fa-solid fa-code-branch mx-0.5"></i> ở tin nhắn bất kỳ để tạo ngã rẽ mới.
+                    </p>
+                </div>
+            )}
+        </div>
+    </div>
+  );
+};
+
+export default TimelineView;
